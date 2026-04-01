@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Salon Progress Tracker</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div class="app">
+
+    <!-- Sidebar -->
+    <aside class="sidebar">
+      <div class="sidebar-header">
+        <span class="logo">💈</span>
+        <h1>Salon Tracker</h1>
+      </div>
+      <nav class="sidebar-nav">
+        <a href="#" class="nav-item active" data-view="dashboard">
+          <span class="nav-icon">📊</span> Dashboard
+        </a>
+        <a href="#" class="nav-item" data-view="projects">
+          <span class="nav-icon">📋</span> Clients
+        </a>
+        <a href="#" class="nav-item" data-view="reports">
+          <span class="nav-icon">📄</span> Reports
+        </a>
+      </nav>
+      <div class="sidebar-footer">
+        <button class="btn btn-primary btn-full" id="generateReportBtn">
+          ⚡ Generate Report Now
+        </button>
+      </div>
+    </aside>
+
+    <!-- Main content -->
+    <main class="main">
+
+      <!-- Dashboard view -->
+      <section id="view-dashboard" class="view active">
+        <div class="page-header">
+          <div>
+            <h2>Dashboard</h2>
+            <p class="subtitle" id="dashboardSubtitle">Loading...</p>
+          </div>
+          <div class="header-actions">
+            <button class="btn btn-outline" id="refreshDashboard">🔄 Refresh</button>
+          </div>
+        </div>
+
+        <div id="dashboardContent">
+          <div class="empty-state">
+            <p>Generating report or no clients yet.<br>Add a client below or click "Generate Report Now".</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- Projects view -->
+      <section id="view-projects" class="view">
+        <div class="page-header">
+          <div>
+            <h2>Clients</h2>
+            <p class="subtitle">Manage tracked Asana projects</p>
+          </div>
+          <button class="btn btn-primary" id="showAddProjectForm">+ Add Client</button>
+        </div>
+
+        <!-- Add project form -->
+        <div class="card" id="addProjectCard" style="display:none;">
+          <h3>Add New Client</h3>
+          <div class="form-grid">
+            <div class="form-group">
+              <label>Asana Project URL <span class="required">*</span></label>
+              <input type="url" id="projectUrl" placeholder="https://app.asana.com/0/1234567890/list" />
+            </div>
+            <div class="form-group">
+              <label>Client Name (optional — will auto-fetch from Asana)</label>
+              <input type="text" id="projectName" placeholder="e.g. Glam Studio LA" />
+            </div>
+            <div class="form-group form-group-full">
+              <label>Notes</label>
+              <textarea id="projectNotes" placeholder="e.g. Signed up for ads, grand opening April 2025" rows="2"></textarea>
+            </div>
+          </div>
+          <div class="form-actions">
+            <button class="btn btn-outline" id="cancelAddProject">Cancel</button>
+            <button class="btn btn-primary" id="submitAddProject">Add Client</button>
+          </div>
+        </div>
+
+        <!-- Project list -->
+        <div id="projectsList">
+          <div class="loading">Loading clients...</div>
+        </div>
+      </section>
+
+      <!-- Reports view -->
+      <section id="view-reports" class="view">
+        <div class="page-header">
+          <h2>Reports</h2>
+          <p class="subtitle">Historical daily reports</p>
+        </div>
+        <div class="reports-layout">
+          <div class="report-list-panel">
+            <h3>Report History</h3>
+            <ul id="reportDateList" class="report-date-list">
+              <li class="loading">Loading...</li>
+            </ul>
+          </div>
+          <div class="report-detail-panel">
+            <div id="reportDetail" class="report-placeholder">
+              Select a report from the list to view it.
+            </div>
+          </div>
+        </div>
+      </section>
+
+    </main>
+  </div>
+
+  <!-- Toast notifications -->
+  <div id="toastContainer" class="toast-container"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>
