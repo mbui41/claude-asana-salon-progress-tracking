@@ -1,40 +1,26 @@
 /**
- * Manages the persisted list of tracked Asana projects.
+ * Project store backed by Cloudflare KV.
+ * All functions receive `env` (the Worker env binding) as the first argument.
  */
-const fs = require('fs');
-const path = require('path');
 
-const DATA_FILE = path.join(__dirname, '..', 'data', 'projects.json');
+const KV_KEY = 'projects';
 
-function ensureDataDir() {
-  const dir = path.dirname(DATA_FILE);
-  if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+export async function loadProjects(env) {
+  const data = await env.SALON_KV.get(KV_KEY);
+  return data ? JSON.parse(data) : [];
 }
 
-function loadProjects() {
-  ensureDataDir();
-  if (!fs.existsSync(DATA_FILE)) return [];
-  try {
-    return JSON.parse(fs.readFileSync(DATA_FILE, 'utf8'));
-  } catch {
-    return [];
-  }
+export async function saveProjects(env, projects) {
+  await env.SALON_KV.put(KV_KEY, JSON.stringify(projects));
 }
 
-function saveProjects(projects) {
-  ensureDataDir();
-  fs.writeFileSync(DATA_FILE, JSON.stringify(projects, null, 2));
-}
-
-function addProject({ url, name, notes }) {
-  const projects = loadProjects();
-
-  // Validate URL format
+export async function addProject(env, { url, name, notes }) {
   if (!url || !url.includes('app.asana.com')) {
     throw new Error('Invalid Asana URL. Must be an app.asana.com project link.');
   }
 
-  // Deduplicate by URL
+  const projects = await loadProjects(env);
+
   if (projects.some((p) => p.url === url)) {
     throw new Error('This project is already being tracked.');
   }
@@ -49,30 +35,29 @@ function addProject({ url, name, notes }) {
   };
 
   projects.push(project);
-  saveProjects(projects);
+  await saveProjects(env, projects);
   return project;
 }
 
-function removeProject(id) {
-  const projects = loadProjects();
+export async function removeProject(env, id) {
+  const projects = await loadProjects(env);
   const idx = projects.findIndex((p) => p.id === id);
   if (idx === -1) throw new Error('Project not found.');
-  const removed = projects.splice(idx, 1)[0];
-  saveProjects(projects);
+  const [removed] = projects.splice(idx, 1);
+  await saveProjects(env, projects);
   return removed;
 }
 
-function updateProject(id, updates) {
-  const projects = loadProjects();
+export async function updateProject(env, id, updates) {
+  const projects = await loadProjects(env);
   const idx = projects.findIndex((p) => p.id === id);
   if (idx === -1) throw new Error('Project not found.');
   projects[idx] = { ...projects[idx], ...updates, updatedAt: new Date().toISOString() };
-  saveProjects(projects);
+  await saveProjects(env, projects);
   return projects[idx];
 }
 
-function getActiveProjects() {
-  return loadProjects().filter((p) => p.active !== false);
+export async function getActiveProjects(env) {
+  const projects = await loadProjects(env);
+  return projects.filter((p) => p.active !== false);
 }
-
-module.exports = { loadProjects, saveProjects, addProject, removeProject, updateProject, getActiveProjects };

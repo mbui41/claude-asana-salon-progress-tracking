@@ -1,45 +1,36 @@
-const fs = require('fs');
-const path = require('path');
-const { getFullProjectData } = require('./asana');
-const { analyzeProject } = require('./tracker');
+/**
+ * Report generator backed by Cloudflare KV.
+ * Reports stored as:
+ *   report:<YYYY-MM-DD>      → JSON blob
+ *   report-text:<YYYY-MM-DD> → plain text
+ */
 
-const REPORTS_DIR = path.join(__dirname, '..', 'reports');
+import { getFullProjectData } from './asana.js';
+import { analyzeProject } from './tracker.js';
 
-function ensureReportsDir() {
-  if (!fs.existsSync(REPORTS_DIR)) fs.mkdirSync(REPORTS_DIR, { recursive: true });
-}
+// ─── Text helpers ─────────────────────────────────────────────────────────────
 
-// ─── Status emoji / badge helpers ─────────────────────────────────────────────
-
-function statusIcon(status) {
-  if (status === undefined || status === null) return '⬜';
-  if (status === true || status === 'completed') return '✅';
-  if (status === false || status === 'not found') return '❌';
-  if (status === 'in progress') return '🔄';
-  return '⬜';
+function formatDate(dateStr) {
+  if (!dateStr) return 'TBD';
+  const d = new Date(dateStr + (dateStr.length === 10 ? 'T00:00:00' : ''));
+  return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
 }
 
 function boolIcon(val) { return val ? '✅' : '❌'; }
 
-function formatDate(dateStr) {
-  if (!dateStr) return 'TBD';
-  const d = new Date(dateStr + 'T00:00:00');
-  return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
-}
-
 function taskLine(taskStatus, label) {
   if (!taskStatus.found) return `  ${boolIcon(false)} ${label}: Not found in project`;
-  const done = taskStatus.completed;
-  const icon = done ? '✅' : taskStatus.anyCompleted ? '🔄' : '⏳';
-  const detail = taskStatus.tasks.map((t) => {
-    const due = t.dueOn ? ` (due ${formatDate(t.dueOn)})` : '';
-    const state = t.completed ? 'Done' : 'Pending';
-    return `    • ${t.name} — ${state}${due}`;
-  }).join('\n');
+  const icon = taskStatus.completed ? '✅' : taskStatus.anyCompleted ? '🔄' : '⏳';
+  const detail = taskStatus.tasks
+    .map((t) => {
+      const due = t.dueOn ? ` (due ${formatDate(t.dueOn)})` : '';
+      return `    • ${t.name} — ${t.completed ? 'Done' : 'Pending'}${due}`;
+    })
+    .join('\n');
   return `  ${icon} ${label}:\n${detail}`;
 }
 
-// ─── Plain-text report ────────────────────────────────────────────────────────
+// ─── Report builders ──────────────────────────────────────────────────────────
 
 function buildTextReport(analyses, date) {
   const lines = [];
@@ -59,17 +50,15 @@ function buildTextReport(analyses, date) {
                         overallStatus === 'Minor Delays' ? '🟡' : '🔴';
 
     lines.push(`┌${'─'.repeat(63)}┐`);
-    lines.push(`│  ${statusEmoji} ${a.projectName.padEnd(58)} │`);
-    lines.push(`│  Overall: ${overallStatus} | Progress: ${completedTasks}/${totalTasks} tasks (${completionPct}%)${''.padEnd(Math.max(0, 63 - 46 - overallStatus.length - String(completedTasks).length - String(totalTasks).length - String(completionPct).length))} │`);
+    lines.push(`│  ${statusEmoji} ${a.projectName}`);
+    lines.push(`│  Status: ${overallStatus} | Progress: ${completedTasks}/${totalTasks} tasks (${completionPct}%)`);
     lines.push(`└${'─'.repeat(63)}┘`);
     lines.push('');
 
-    // Text Owner
     lines.push('📱 OUTREACH — Text Business Owner');
     lines.push(taskLine(tracking.textOwner, 'Text Owner Task'));
     lines.push('');
 
-    // Social Media
     lines.push('📣 SOCIAL MEDIA');
     lines.push(taskLine(tracking.socialMedia.facebook, 'Facebook Page'));
     lines.push(taskLine(tracking.socialMedia.instagram, 'Instagram'));
@@ -77,38 +66,32 @@ function buildTextReport(analyses, date) {
     lines.push(taskLine(tracking.socialMedia.yelp, 'Yelp'));
     lines.push('');
 
-    // Website
     lines.push('🌐 WEBSITE');
     lines.push(taskLine(tracking.website, 'Website Design/Build'));
     lines.push('');
 
-    // Ads
     lines.push('📈 ADS');
     if (tracking.ads.signedUp) {
       lines.push(taskLine(tracking.ads, 'Ad Campaign'));
     } else {
-      lines.push('  ⬜ No ads tasks found (client may not have signed up for ads)');
+      lines.push('  ➖ No ads tasks found (client may not have signed up for ads)');
     }
     lines.push('');
 
-    // Opening Status
     const { softOpening, grandOpening } = tracking.opening;
     lines.push('🏪 SALON OPENING STATUS');
     if (softOpening.found) {
-      const dateLabel = softOpening.date ? ` → ${formatDate(softOpening.date)}` : '';
-      lines.push(`  ${boolIcon(softOpening.completed)} Soft Opening${dateLabel}`);
+      lines.push(`  ${boolIcon(softOpening.completed)} Soft Opening${softOpening.date ? ` → ${formatDate(softOpening.date)}` : ''}`);
     } else {
       lines.push('  ⬜ Soft Opening: Not tracked');
     }
     if (grandOpening.found) {
-      const dateLabel = grandOpening.date ? ` → ${formatDate(grandOpening.date)}` : '';
-      lines.push(`  ${boolIcon(grandOpening.completed)} Grand Opening${dateLabel}`);
+      lines.push(`  ${boolIcon(grandOpening.completed)} Grand Opening${grandOpening.date ? ` → ${formatDate(grandOpening.date)}` : ''}`);
     } else {
       lines.push('  ⬜ Grand Opening: Not tracked');
     }
     lines.push('');
 
-    // Overdue
     if (overdueTasks.length > 0) {
       lines.push(`⚠️  OVERDUE TASKS (${overdueTasks.length})`);
       overdueTasks.slice(0, 10).forEach((t) => {
@@ -126,8 +109,6 @@ function buildTextReport(analyses, date) {
   return lines.join('\n');
 }
 
-// ─── JSON report ──────────────────────────────────────────────────────────────
-
 function buildJsonReport(analyses, date) {
   return {
     reportDate: date,
@@ -137,75 +118,66 @@ function buildJsonReport(analyses, date) {
   };
 }
 
-// ─── Save & load ──────────────────────────────────────────────────────────────
+// ─── KV persistence ───────────────────────────────────────────────────────────
 
-function saveReport(report, date) {
-  ensureReportsDir();
+export async function saveReport(env, reportJson, reportText, date) {
   const dateStr = date.split('T')[0];
-  const jsonPath = path.join(REPORTS_DIR, `${dateStr}.json`);
-  const txtPath = path.join(REPORTS_DIR, `${dateStr}.txt`);
-  fs.writeFileSync(jsonPath, JSON.stringify(report.json, null, 2));
-  fs.writeFileSync(txtPath, report.text);
-  return { jsonPath, txtPath };
+  await Promise.all([
+    env.SALON_KV.put(`report:${dateStr}`, JSON.stringify(reportJson)),
+    env.SALON_KV.put(`report-text:${dateStr}`, reportText),
+  ]);
+  return dateStr;
 }
 
-function listReports() {
-  ensureReportsDir();
-  return fs.readdirSync(REPORTS_DIR)
-    .filter((f) => f.endsWith('.json'))
-    .map((f) => f.replace('.json', ''))
+export async function listReports(env) {
+  const list = await env.SALON_KV.list({ prefix: 'report:' });
+  return list.keys
+    .map((k) => k.name.replace('report:', ''))
+    .filter((k) => !k.startsWith('text:')) // exclude report-text: keys
     .sort()
     .reverse();
 }
 
-function loadReport(date) {
-  ensureReportsDir();
-  const jsonPath = path.join(REPORTS_DIR, `${date}.json`);
-  const txtPath = path.join(REPORTS_DIR, `${date}.txt`);
-  if (!fs.existsSync(jsonPath)) return null;
-  return {
-    json: JSON.parse(fs.readFileSync(jsonPath, 'utf8')),
-    text: fs.existsSync(txtPath) ? fs.readFileSync(txtPath, 'utf8') : null,
-  };
+export async function loadReport(env, date) {
+  const [jsonData, text] = await Promise.all([
+    env.SALON_KV.get(`report:${date}`),
+    env.SALON_KV.get(`report-text:${date}`),
+  ]);
+  if (!jsonData) return null;
+  return { json: JSON.parse(jsonData), text };
 }
 
-// ─── Main entry: generate report for all tracked projects ─────────────────────
+// ─── Main entry ───────────────────────────────────────────────────────────────
 
-async function generateReport(projects) {
-  if (projects.length === 0) {
-    return { analyses: [], text: 'No projects tracked yet.', json: { clientCount: 0, clients: [] } };
-  }
+export async function generateReport(projects, env) {
+  const pat = env.ASANA_PAT;
+  if (!pat) throw new Error('ASANA_PAT is not configured in environment variables.');
 
   const analyses = [];
   const errors = [];
 
   for (const p of projects) {
     try {
-      console.log(`[Reporter] Fetching data for: ${p.name || p.url}`);
-      const data = await getFullProjectData(p.url);
+      console.log(`[Reporter] Fetching: ${p.name || p.url}`);
+      const data = await getFullProjectData(p.url, pat);
       const analysis = analyzeProject(data);
       analysis.asanaUrl = p.url;
       analysis.addedAt = p.addedAt;
       analysis.notes = p.notes || '';
       analyses.push(analysis);
     } catch (err) {
-      console.error(`[Reporter] Error fetching ${p.url}: ${err.message}`);
+      console.error(`[Reporter] Error on ${p.url}: ${err.message}`);
       errors.push({ url: p.url, name: p.name, error: err.message });
     }
   }
 
   const now = new Date().toISOString();
-  const textReport = buildTextReport(analyses, now);
   const jsonReport = buildJsonReport(analyses, now);
+  const textReport = buildTextReport(analyses, now);
 
-  if (errors.length > 0) {
-    jsonReport.errors = errors;
-  }
+  if (errors.length > 0) jsonReport.errors = errors;
 
-  const paths = saveReport({ text: textReport, json: jsonReport }, now);
-  console.log(`[Reporter] Report saved → ${paths.txtPath}`);
+  await saveReport(env, jsonReport, textReport, now);
 
-  return { analyses, text: textReport, json: jsonReport, paths, errors };
+  return { analyses, text: textReport, json: jsonReport, errors };
 }
-
-module.exports = { generateReport, listReports, loadReport, buildTextReport, buildJsonReport };

@@ -1,9 +1,7 @@
 /**
  * Tracker logic — analyses Asana tasks and determines progress
- * across 5 key areas for each salon client.
+ * across 5 key areas for each salon client. Pure logic, no I/O.
  */
-
-// ─── Keyword banks ────────────────────────────────────────────────────────────
 
 const KEYWORDS = {
   textOwner: [
@@ -47,8 +45,6 @@ const KEYWORDS = {
   ],
 };
 
-// ─── Helpers ──────────────────────────────────────────────────────────────────
-
 function normalize(str) {
   return (str || '').toLowerCase();
 }
@@ -59,26 +55,18 @@ function matchesAny(text, keywords) {
 }
 
 function taskMatchesAny(task, keywords) {
-  return (
-    matchesAny(task.name, keywords) ||
-    matchesAny(task.notes, keywords)
-  );
+  return matchesAny(task.name, keywords) || matchesAny(task.notes, keywords);
 }
 
-/**
- * Try to extract a date string from task name or notes.
- * Returns ISO date string or null.
- */
 function extractDate(task) {
   if (task.due_on) return task.due_on;
   if (task.due_at) return task.due_at.split('T')[0];
 
-  // Try to find date patterns in notes
   const text = `${task.name} ${task.notes || ''}`;
   const patterns = [
-    /(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{2,4})/,  // MM/DD/YYYY or MM-DD-YYYY
-    /(\w+ \d{1,2},?\s*\d{4})/,                   // January 15, 2025
-    /(\d{4}[\/\-]\d{2}[\/\-]\d{2})/,             // YYYY-MM-DD
+    /(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{2,4})/,
+    /(\w+ \d{1,2},?\s*\d{4})/,
+    /(\d{4}[\/\-]\d{2}[\/\-]\d{2})/,
   ];
   for (const pat of patterns) {
     const m = text.match(pat);
@@ -93,10 +81,7 @@ function extractDate(task) {
 function findMatchingTasks(tasks, keywords) {
   const results = [];
   for (const task of tasks) {
-    if (taskMatchesAny(task, keywords)) {
-      results.push(task);
-    }
-    // Also check subtasks
+    if (taskMatchesAny(task, keywords)) results.push(task);
     if (task.subtasks) {
       for (const sub of task.subtasks) {
         if (taskMatchesAny(sub, keywords)) {
@@ -126,39 +111,22 @@ function getTaskStatus(matchedTasks) {
   };
 }
 
-// ─── Main tracker ─────────────────────────────────────────────────────────────
+export function analyzeProject({ project, tasks, sections }) {
+  const textOwner = getTaskStatus(findMatchingTasks(tasks, KEYWORDS.textOwner));
+  const website = getTaskStatus(findMatchingTasks(tasks, KEYWORDS.website));
 
-/**
- * Analyse all tasks in a project and return a structured progress object.
- */
-function analyzeProject({ project, tasks, sections }) {
-  const allTasks = tasks; // flat list + subtasks already attached
-
-  // ── 1. Text Owner ──
-  const textOwnerTasks = findMatchingTasks(allTasks, KEYWORDS.textOwner);
-  const textOwner = getTaskStatus(textOwnerTasks);
-
-  // ── 2. Website ──
-  const websiteTasks = findMatchingTasks(allTasks, KEYWORDS.website);
-  const website = getTaskStatus(websiteTasks);
-
-  // ── 3. Social Media ──
   const socialMedia = {
-    facebook: getTaskStatus(findMatchingTasks(allTasks, KEYWORDS.facebook)),
-    instagram: getTaskStatus(findMatchingTasks(allTasks, KEYWORDS.instagram)),
-    googleBusiness: getTaskStatus(findMatchingTasks(allTasks, KEYWORDS.googleBusiness)),
-    yelp: getTaskStatus(findMatchingTasks(allTasks, KEYWORDS.yelp)),
+    facebook: getTaskStatus(findMatchingTasks(tasks, KEYWORDS.facebook)),
+    instagram: getTaskStatus(findMatchingTasks(tasks, KEYWORDS.instagram)),
+    googleBusiness: getTaskStatus(findMatchingTasks(tasks, KEYWORDS.googleBusiness)),
+    yelp: getTaskStatus(findMatchingTasks(tasks, KEYWORDS.yelp)),
   };
 
-  // ── 4. Ads ──
-  const adsTasks = findMatchingTasks(allTasks, KEYWORDS.ads);
-  const ads = getTaskStatus(adsTasks);
-  ads.signedUp = ads.found; // if there's an ads task, they signed up for ads
+  const adsTasks = findMatchingTasks(tasks, KEYWORDS.ads);
+  const ads = { ...getTaskStatus(adsTasks), signedUp: adsTasks.length > 0 };
 
-  // ── 5. Opening Status ──
-  const softOpeningTasks = findMatchingTasks(allTasks, KEYWORDS.softOpening);
-  const grandOpeningTasks = findMatchingTasks(allTasks, KEYWORDS.grandOpening);
-
+  const softOpeningTasks = findMatchingTasks(tasks, KEYWORDS.softOpening);
+  const grandOpeningTasks = findMatchingTasks(tasks, KEYWORDS.grandOpening);
   const softOpening = {
     ...getTaskStatus(softOpeningTasks),
     date: softOpeningTasks.length > 0 ? extractDate(softOpeningTasks[0]) : null,
@@ -168,30 +136,26 @@ function analyzeProject({ project, tasks, sections }) {
     date: grandOpeningTasks.length > 0 ? extractDate(grandOpeningTasks[0]) : null,
   };
 
-  // ── Overall stats ──
-  const totalTasks = allTasks.length;
-  const completedTasks = allTasks.filter((t) => t.completed).length;
+  const totalTasks = tasks.length;
+  const completedTasks = tasks.filter((t) => t.completed).length;
   const completionPct = totalTasks > 0 ? Math.round((completedTasks / totalTasks) * 100) : 0;
 
-  // ── Determine overall status ──
-  let overallStatus = 'On Track';
   const today = new Date();
   today.setHours(0, 0, 0, 0);
-
-  const overdueTasks = allTasks.filter((t) => {
+  const overdueTasks = tasks.filter((t) => {
     if (t.completed) return false;
     const due = t.due_on ? new Date(t.due_on) : null;
     return due && due < today;
   });
 
+  let overallStatus = 'On Track';
   if (overdueTasks.length > 3) overallStatus = 'Needs Attention';
   else if (overdueTasks.length > 0) overallStatus = 'Minor Delays';
 
-  // ── Sections summary ──
   const sectionSummary = sections.map((s) => ({
     name: s.name,
-    totalTasks: allTasks.filter((t) =>
-      t.memberships && t.memberships.some((m) => m.section && m.section.name === s.name)
+    totalTasks: tasks.filter(
+      (t) => t.memberships && t.memberships.some((m) => m.section && m.section.name === s.name)
     ).length,
   }));
 
@@ -214,5 +178,3 @@ function analyzeProject({ project, tasks, sections }) {
     sections: sectionSummary,
   };
 }
-
-module.exports = { analyzeProject };

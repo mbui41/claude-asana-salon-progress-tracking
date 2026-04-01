@@ -1,109 +1,92 @@
-const axios = require('axios');
+/**
+ * Asana API client — uses native fetch (Workers compatible, no axios).
+ * PAT is passed explicitly so it comes from env.ASANA_PAT.
+ */
 
 const BASE_URL = 'https://app.asana.com/api/1.0';
 
-function getClient() {
-  const pat = process.env.ASANA_PAT;
-  if (!pat) throw new Error('ASANA_PAT is not set in environment variables');
-  return axios.create({
-    baseURL: BASE_URL,
-    headers: {
-      Authorization: `Bearer ${pat}`,
-      'Content-Type': 'application/json',
-    },
+async function asanaGet(path, pat, params = {}) {
+  const url = new URL(`${BASE_URL}${path}`);
+  Object.entries(params).forEach(([k, v]) => url.searchParams.set(k, String(v)));
+
+  const res = await fetch(url.toString(), {
+    headers: { Authorization: `Bearer ${pat}` },
   });
+
+  if (!res.ok) {
+    const body = await res.text().catch(() => '');
+    throw new Error(`Asana API ${res.status} on ${path}: ${body}`);
+  }
+
+  return res.json();
 }
 
-/**
- * Extract project GID from an Asana project URL.
- * Supports formats like:
- *   https://app.asana.com/0/1234567890/list
- *   https://app.asana.com/0/1234567890/board
- */
-function extractProjectGid(url) {
+export function extractProjectGid(url) {
   const match = url.match(/app\.asana\.com\/0\/(\d+)/);
   if (!match) throw new Error(`Could not parse project GID from URL: ${url}`);
   return match[1];
 }
 
-/**
- * Fetch project details (name, etc.)
- */
-async function getProject(projectGid) {
-  const client = getClient();
-  const res = await client.get(`/projects/${projectGid}`, {
-    params: { opt_fields: 'gid,name,notes,color,created_at,modified_at,due_on,public,workspace' },
+export async function getProject(projectGid, pat) {
+  const data = await asanaGet(`/projects/${projectGid}`, pat, {
+    opt_fields: 'gid,name,notes,color,created_at,modified_at,due_on',
   });
-  return res.data.data;
+  return data.data;
 }
 
-/**
- * Fetch all tasks in a project (top-level only, with key fields).
- */
-async function getProjectTasks(projectGid) {
-  const client = getClient();
+export async function getProjectTasks(projectGid, pat) {
   const tasks = [];
   let offset = null;
 
   do {
     const params = {
       project: projectGid,
-      opt_fields:
-        'gid,name,completed,completed_at,due_on,due_at,notes,assignee.name,assignee.email,tags.name,memberships.section.name,custom_fields,subtasks.gid,subtasks.name,subtasks.completed,subtasks.due_on,subtasks.notes',
+      opt_fields: [
+        'gid,name,completed,completed_at,due_on,due_at,notes',
+        'assignee.name,memberships.section.name',
+        'subtasks.gid,subtasks.name,subtasks.completed,subtasks.due_on,subtasks.notes',
+      ].join(','),
       limit: 100,
     };
     if (offset) params.offset = offset;
 
-    const res = await client.get('/tasks', { params });
-    tasks.push(...res.data.data);
-    offset = res.data.next_page ? res.data.next_page.offset : null;
+    const data = await asanaGet('/tasks', pat, params);
+    tasks.push(...data.data);
+    offset = data.next_page ? data.next_page.offset : null;
   } while (offset);
 
   return tasks;
 }
 
-/**
- * Fetch all subtasks for a task.
- */
-async function getSubtasks(taskGid) {
-  const client = getClient();
-  const res = await client.get(`/tasks/${taskGid}/subtasks`, {
-    params: {
-      opt_fields: 'gid,name,completed,completed_at,due_on,due_at,notes,assignee.name',
-    },
+export async function getSubtasks(taskGid, pat) {
+  const data = await asanaGet(`/tasks/${taskGid}/subtasks`, pat, {
+    opt_fields: 'gid,name,completed,completed_at,due_on,due_at,notes,assignee.name',
   });
-  return res.data.data;
+  return data.data;
 }
 
-/**
- * Fetch project sections (columns in board view)
- */
-async function getProjectSections(projectGid) {
-  const client = getClient();
-  const res = await client.get(`/projects/${projectGid}/sections`, {
-    params: { opt_fields: 'gid,name' },
+export async function getProjectSections(projectGid, pat) {
+  const data = await asanaGet(`/projects/${projectGid}/sections`, pat, {
+    opt_fields: 'gid,name',
   });
-  return res.data.data;
+  return data.data;
 }
 
-/**
- * Get all tasks with their full subtask trees for a project.
- */
-async function getFullProjectData(projectUrl) {
+export async function getFullProjectData(projectUrl, pat) {
   const gid = extractProjectGid(projectUrl);
 
   const [project, tasks, sections] = await Promise.all([
-    getProject(gid),
-    getProjectTasks(gid),
-    getProjectSections(gid),
+    getProject(gid, pat),
+    getProjectTasks(gid, pat),
+    getProjectSections(gid, pat),
   ]);
 
-  // Fetch subtasks for each task that has them
+  // Fetch full subtask list for tasks that have any
   const tasksWithSubtasks = await Promise.all(
     tasks.map(async (task) => {
       if (task.subtasks && task.subtasks.length > 0) {
         try {
-          const subtasks = await getSubtasks(task.gid);
+          const subtasks = await getSubtasks(task.gid, pat);
           return { ...task, subtasks };
         } catch {
           return task;
@@ -115,5 +98,3 @@ async function getFullProjectData(projectUrl) {
 
   return { project, tasks: tasksWithSubtasks, sections, projectGid: gid };
 }
-
-module.exports = { extractProjectGid, getProject, getProjectTasks, getSubtasks, getProjectSections, getFullProjectData };
