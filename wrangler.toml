@@ -19,15 +19,14 @@ id = "REPLACE_WITH_YOUR_KV_NAMESPACE_ID"
 # preview_id = "REPLACE_WITH_PREVIEW_KV_ID"   # optional, for PR preview envs
 
 # ─── Cron Trigger ─────────────────────────────────────────────────────────────
-# Runs the daily report at 8:00 AM UTC every day.
-# To change the time, update the cron expression (UTC).
-# Examples:
-#   "0 8 * * *"  → 8:00 AM UTC  (midnight PST / 1 AM PDT)
-#   "0 15 * * *" → 3:00 PM UTC  (8 AM EST / 7 AM CST / 5 AM PST)
-#   "0 16 * * *" → 4:00 PM UTC  (9 AM EST / 8 AM CST / 6 AM PST) ← good for US West Coast 8 AM
-
-[triggers]
-crons = ["0 16 * * *"]
+# Cloudflare Pages does NOT support [triggers] in wrangler.toml.
+# Set the cron trigger in the Cloudflare dashboard instead:
+#   Workers & Pages → your Pages project → Settings → Functions → Cron Triggers
+#   → Add Cron Trigger → enter your cron expression
+#
+# Recommended expressions (all times UTC):
+#   0 16 * * *  → 8 AM PST / 9 AM MST / 10 AM CST / 11 AM EST
+#   0 13 * * *  → 5 AM PST / 6 AM MST / 7 AM CST / 8 AM EST
 
 # ─── Environment Variables ────────────────────────────────────────────────────
 # DO NOT put ASANA_PAT here — add it as a Secret in the Pages dashboard:
